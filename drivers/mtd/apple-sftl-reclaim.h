@@ -21,6 +21,7 @@
  * superblocks, as their VFL header says; the count stays below this block.
  */
 #define APPLE_SFTL_N42_VFL_FIRST 1054U
+#define APPLE_SFTL_16GB_VFL_FIRST 1062U
 #define APPLE_SFTL_16GB_STRIDE 4096U
 #define APPLE_SFTL_16GB_LOGICAL_PAGES 3906266U
 #define APPLE_SFTL_16GB_MAP_BATCH 16U
