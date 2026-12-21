@@ -44,6 +44,60 @@
 		reg = <0x3c>;
 		gpio-controller;
 		#gpio-cells = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/*
+		 * The touch digitizer's supplies (ADT spi3/multi-touch).
+		 * function-power_ldo 0x200 = LDO 0: AppleD2018PMU's LDO table
+		 * (iOS 10.2.1, 0x8095aec4) gives voltage register 0x34 and enable
+		 * register 0x24 bit 0x80; the voltage stays iBoot's.
+		 */
+		touch_ldo: touch_ldo@24 {
+			compatible = "apple,pmu-pwrsw";
+			reg = <0x24>;
+			mask = <0x80>;
+			enable = <0x80>;
+		};
+
+		/*
+		 * function-clock_enable = PMU GPIO 0, register 0x68: the PMU's
+		 * 32 kHz clock out on the pin, mode bit 0x40, as on the iPad 3's
+		 * D1974 (0x64).  Boots as 0x11.
+		 */
+		touch_clk_en: touch_clk_en@68 {
+			compatible = "apple,pmu-pwrsw";
+			reg = <0x68>;
+			mask = <0x40>;
+			enable = <0x40>;
+		};
+
+		/*
+		 * The panel's backlight: the D2018's own white-LED driver (the ADT
+		 * gives the PMU wled-enables 0x3f).  iOS 10.2.1's
+		 * AppleD2018PMU::_setIDAC writes the 11-bit level as 0xd8 = level >> 3,
+		 * 0xd9 = level & 7, the D1946's layout at 0xd8; 0xdc switches the
+		 * strings (0x3f on, 0 off).  iBoot leaves d2 07 = 1687 and 0x3f.
+		 * Plain I2C, not the DWI path the ADT also names.
+		 */
+		backlight: wled@d8 {
+			compatible = "apple,pmu-wled";
+			reg = <0xd8>;
+			apple,enable-reg = <0xdc>;
+			apple,wled-enables = <0x3f>;
+		};
+
+		/*
+		 * D2018 USB charger: input current limit at 0x42 (iOS 10.2.1's
+		 * AppleD2018PMUPowerSource), VBUS online at 0x0b bit 6, ceiling
+		 * 2400 mA per ADT /charger usb-input-limit-max 0x960.  No data
+		 * monitor: the D2018's ADC channel for it is not known.
+		 */
+		charger@42 {
+			compatible = "apple,pmu-d2018-charger";
+			reg = <0x42>;
+			input-current-limit-microamp = <2400000>;
+		};
 	};
 };
 
@@ -79,5 +133,107 @@
 	gyroscope@68 {
 		compatible = "st,l3g4200d-gyro";
 		reg = <0x68>;
+	};
+};
+
+/*
+ * Wi-Fi: a BCM4334 B1 (ADT wlan "randall", iOS wifi/4334b1) on HSIC port 2
+ * of EHCI.  Its REG_ON is the D2018's GPIO 3 (ADT function-device_reset);
+ * the PHY switches it on with the host side.  No firmware in this tree; the
+ * chip's boot ROM enumerates without one.
+ */
+/ {
+	wlan_reg_on: regulator-wlan-reg-on {
+		compatible = "regulator-fixed";
+		regulator-name = "wlan-reg-on";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pmu 3 0>;
+		enable-active-high;
+		startup-delay-us = <100000>;
+	};
+};
+
+&otgphy {
+	hsic-supply = <&wlan_reg_on>;
+};
+
+&ehci {
+	apple,hsic-ports = <0x2>;
+	status = "okay";
+
+	/*
+	 * The BCM4334 as its boot ROM and firmware enumerate.  Its out-of-band
+	 * lines (ADT wlan): function-host_ready 0x0103 = GPIO 11,
+	 * function-device_ready 0x1804 = GPIO 196 (also its interrupt, 0xc4).
+	 * brcmfmac raises HOST_READY before and after the firmware starts.
+	 */
+	wifi@2 {
+		compatible = "usba5c,bd1a", "brcm,bcm4329-fmac";
+		reg = <2>;
+		apple,host-ready-gpios = <&gpio 11 0>;
+		apple,device-ready-gpios = <&gpio 196 0>;
+	};
+};
+
+/*
+ * Bluetooth: the BCM4334's Bluetooth half on UART3 (ADT uart3/bluetooth,
+ * "bluetooth,n88", transport-speed 3000000).  ADT uart3 function-tx 0x0c00
+ * and function-rts 0x0c02: TX 96, RX 97, RTS 98, CTS 99.
+ * function-power_enable = D2018 GPIO 2; function-bt_wake = SoC GPIO 5.
+ * Patchram "BCM4334B1 37.4 MHz Randall Murata" -> brcm/BCM4334B0.hcd.
+ */
+&gpio {
+	uart3_pins: uart3-pins {
+		pins = "gpio96", "gpio97", "gpio98", "gpio99";
+		function = "periph";
+	};
+};
+
+&uart3_ps {
+	status = "okay";
+};
+
+&uart3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3_pins>;
+	status = "okay";
+
+	bluetooth {
+		compatible = "brcm,bcm4334-bt";
+		shutdown-gpios = <&pmu 2 0>;
+		device-wakeup-gpios = <&gpio 5 0>;
+		max-speed = <1500000>;
+	};
+};
+
+/*
+ * Touch: ADT spi3/multi-touch "multi-touch,j1", the iPad 3's Z2 family.
+ * The board's .dts names its firmware file; the unit's calibration (syscfg
+ * MtCl) comes from m1n1's apple,z2-cal-blob or mtcal.bin.  The clock is a
+ * stand-in the driver insists on; the real 32 kHz is touch_clk_en.
+ */
+&spi3_ps {
+	status = "okay";
+};
+
+&spi3 {
+	status = "okay";
+
+	touchscreen: touch@0 {
+		compatible = "apple,z2-multitouch";
+		reg = <0>;
+		spi-max-frequency = <5000000>;
+		hv-supply = <&touch_ldo>;
+		core-supply = <&touch_ldo>;
+		pmuclk-supply = <&touch_clk_en>;
+		reset-gpios = <&gpio 231 0>;
+		cs-gpios = <&gpio 227 0>;
+		irq-gpios = <&gpio 203 1>;
+		download-gpios = <&gpio 230 1>;
+		/* Z2F13's calibration slot, as iOS 9 loads it on the iPad 3 (J1). */
+		apple,calibration-address = <0x1000c000>;
+		touchscreen-inverted-y;
+		clocks = <&refclk24mhz>;
 	};
 };

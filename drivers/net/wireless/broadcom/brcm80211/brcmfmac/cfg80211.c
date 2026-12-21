@@ -2485,6 +2485,13 @@ brcmf_cfg80211_connect(struct wiphy *wiphy, struct net_device *ndev,
 			bphy_err(drvr, "failed to enable fw supplicant\n");
 			goto done;
 		}
+	} else if (brcmf_feat_is_quirk_enabled(ifp, BRCMF_FEAT_QUIRK_HOST_SUP)) {
+		/* the host supplicant does the handshake: the firmware's is off */
+		err = brcmf_fil_iovar_int_set(ifp, "sup_wpa", 0);
+		if (err < 0) {
+			bphy_err(drvr, "failed to disable fw supplicant\n");
+			goto done;
+		}
 	}
 
 	if (profile->use_fwsup == BRCMF_PROFILE_FWSUP_PSK)

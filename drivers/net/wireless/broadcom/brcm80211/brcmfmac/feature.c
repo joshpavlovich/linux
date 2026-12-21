@@ -352,6 +352,17 @@ void brcmf_feat_attach(struct brcmf_pub *drvr)
 		ifp->drvr->feat_flags &= ~drvr->settings->feature_disable;
 	}
 
+	/* Apple's BCM4334 B1 firmware for the iPad 4 (iOS wifi/4334b1/randall.trx,
+	 * 6.25.65.253, FWID 01-9a890dca) answers "sup_wpa", so the 4-way handshake
+	 * was offloaded to it, and it never reported the handshake done: on a
+	 * P103, WPA2-PSK associated and timed out every time, with no EAPOL frame
+	 * delivered to the host and nothing sent.  Keep the handshake in the host
+	 * supplicant and switch the firmware's off at each connect. */
+	if (!strcmp(drvr->fwver, "01-9a890dca")) {
+		drvr->feat_flags &= ~BIT(BRCMF_FEAT_FWSUP);
+		drvr->chip_quirks |= BIT(BRCMF_FEAT_QUIRK_HOST_SUP);
+	}
+
 	/* set chip related quirks */
 	switch (drvr->bus_if->chip) {
 	case BRCM_CC_43236_CHIP_ID:
